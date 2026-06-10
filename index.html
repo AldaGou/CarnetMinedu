@@ -37,6 +37,12 @@
             user-select: none;
             cursor: grab;
             transform-origin: 0 0;
+            pointer-events: auto;
+            -webkit-user-drag: none;
+            -khtml-user-drag: none;
+            -moz-user-drag: none;
+            -o-user-drag: none;
+            user-drag: none;
         }
 
         #crop-area {
@@ -184,25 +190,32 @@
                     scale = 1;
                     posX = 0;
                     posY = 0;
+                    
+                    // Calcular escala inicial para que la imagen encaje completamente en el contenedor
+                    const containerWidth = imageContainer.clientWidth;
+                    const containerHeight = imageContainer.clientHeight;
+                    const scaleX = containerWidth / image.naturalWidth;
+                    const scaleY = containerHeight / image.naturalHeight;
+                    
+                    // Usar la escala más pequeña para que toda la imagen sea visible
+                    scale = Math.min(scaleX, scaleY, 1); // No hacer zoom in si la imagen ya es pequeña
+                    
+                    // Centrar la imagen en el contenedor
+                    const scaledWidth = image.naturalWidth * scale;
+                    const scaledHeight = image.naturalHeight * scale;
+                    posX = (containerWidth - scaledWidth) / 2;
+                    posY = (containerHeight - scaledHeight) / 2;
+                    
                     updateImageTransform();
+                    
+                    // Actualizar el slider de zoom con el valor inicial
+                    zoomSlider.value = scale;
                     
                     // Mostrar elementos
                     imageContainer.style.display = 'block';
                     zoomSlider.style.display = 'block';
                     processButton.style.display = 'block';
                     processButton.disabled = false;
-                    
-                    // Centrar imagen inicialmente si es más pequeña que el contenedor
-                    const containerWidth = imageContainer.clientWidth;
-                    const containerHeight = imageContainer.clientHeight;
-                    
-                    if (image.naturalWidth < containerWidth) {
-                        posX = (containerWidth - image.naturalWidth) / 2;
-                    }
-                    if (image.naturalHeight < containerHeight) {
-                        posY = (containerHeight - image.naturalHeight) / 2;
-                    }
-                    updateImageTransform();
                     
                     errorMessage.textContent = '';
                 } catch (error) {
@@ -219,6 +232,7 @@
         });
 
         image.addEventListener('mousedown', (e) => {
+            e.preventDefault(); // Prevenir comportamiento por defecto del navegador
             isDragging = true;
             startX = e.clientX - posX;
             startY = e.clientY - posY;
@@ -226,6 +240,7 @@
 
             const onMouseMove = (e) => {
                 if (!isDragging) return;
+                e.preventDefault(); // Prevenir selección de texto u otros comportamientos
                 posX = e.clientX - startX;
                 posY = e.clientY - startY;
                 updateImageTransform();
@@ -238,7 +253,7 @@
                 window.removeEventListener('mouseup', onMouseUp);
             };
 
-            window.addEventListener('mousemove', onMouseMove);
+            window.addEventListener('mousemove', onMouseMove, { passive: false });
             window.addEventListener('mouseup', onMouseUp);
         });
 
