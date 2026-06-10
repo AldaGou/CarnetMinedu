@@ -27,6 +27,7 @@
             background-color: #f0f0f0;
             overflow: hidden;
             display: none;
+            border: 1px solid #ccc;
         }
 
         #image {
@@ -35,18 +36,27 @@
             left: 0;
             user-select: none;
             cursor: grab;
+            transform-origin: 0 0;
+            pointer-events: auto;
+            -webkit-user-drag: none;
+            -khtml-user-drag: none;
+            -moz-user-drag: none;
+            -o-user-drag: none;
+            user-drag: none;
         }
 
         #crop-area {
             position: absolute;
             width: 200px;
             height: 200px;
-            border: 2px dashed #000;
+            border: 2px dashed rgba(0, 123, 255, 0.8);
+            background-color: rgba(0, 123, 255, 0.1);
             pointer-events: none;
             box-sizing: border-box;
             top: 50%;
             left: 50%;
             transform: translate(-50%, -50%);
+            z-index: 10;
         }
 
         input[type="range"] {
@@ -60,10 +70,22 @@
             padding: 10px 20px;
             cursor: pointer;
             border-radius: 5px;
+            margin-top: 10px;
         }
 
         button:hover {
             background-color: #0056b3;
+        }
+
+        button:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+
+        .error-message {
+            color: #dc3545;
+            margin-top: 10px;
+            font-weight: bold;
         }
     </style>
 </head>
@@ -72,6 +94,7 @@
     <div class="container">
         <button id="upload-button">Cargar Imagen</button>
         <input type="file" id="file-input" accept="image/*" style="display: none;">
+        <div id="error-message" class="error-message"></div>
 
         <div id="image-container">
             <img id="image" src="" alt="Cargando imagen...">
@@ -90,99 +113,246 @@
         const cropArea = document.getElementById('crop-area');
         const zoomSlider = document.getElementById('zoom-slider');
         const processButton = document.getElementById('process-button');
+        const errorMessage = document.getElementById('error-message');
 
         let scale = 1;
         let posX = 0;
         let posY = 0;
         let startX = 0;
         let startY = 0;
+        let isDragging = false;
+
+        // Función para mostrar errores
+        function showError(message) {
+            errorMessage.textContent = message;
+            setTimeout(() => {
+                errorMessage.textContent = '';
+            }, 5000);
+        }
+
+        // Función para actualizar la transformación de la imagen
+        function updateImageTransform() {
+            image.style.transform = `translate(${posX}px, ${posY}px) scale(${scale})`;
+        }
+
+        // Función para hacer zoom centrado en el cursor
+        function zoomAtCursor(newScale, cursorX, cursorY) {
+            const containerRect = imageContainer.getBoundingClientRect();
+            
+            // Posición del cursor relativa al contenedor
+            const mouseX = cursorX - containerRect.left;
+            const mouseY = cursorY - containerRect.top;
+            
+            // Posición del cursor relativa a la imagen (antes del zoom)
+            const imageMouseX = (mouseX - posX) / scale;
+            const imageMouseY = (mouseY - posY) / scale;
+            
+            // Actualizar escala
+            scale = newScale;
+            
+            // Calcular nueva posición para mantener el cursor sobre el mismo punto de la imagen
+            posX = mouseX - imageMouseX * scale;
+            posY = mouseY - imageMouseY * scale;
+            
+            updateImageTransform();
+        }
 
         uploadButton.addEventListener('click', () => fileInput.click());
 
         fileInput.addEventListener('change', (e) => {
             const file = e.target.files[0];
-            if (file) {
-                const reader = new FileReader();
-                reader.onload = () => {
-                    image.src = reader.result;
-                    image.onload = () => {
-                        image.style.transform = `scale(1)`;
-                        scale = 1;
-                        posX = 0;
-                        posY = 0;
-                        image.style.left = '0';
-                        image.style.top = '0';
-                        imageContainer.style.display = 'block';
-                        zoomSlider.style.display = 'block';
-                        processButton.style.display = 'block';
-                    };
-                };
-                reader.readAsDataURL(file);
+            
+            // Validar que sea una imagen
+            if (!file || !file.type.startsWith('image/')) {
+                showError('Por favor selecciona un archivo de imagen válido.');
+                return;
             }
+            
+            // Validar tamaño del archivo (máximo 10MB)
+            if (file.size > 10 * 1024 * 1024) {
+                showError('La imagen es demasiado grande. Máximo 10MB.');
+                return;
+            }
+            
+            const reader = new FileReader();
+            
+            reader.onload = () => {
+                image.src = reader.result;
+            };
+            
+            reader.onerror = () => {
+                showError('Error al leer el archivo de imagen.');
+            };
+            
+            image.onload = () => {
+                try {
+                    // Resetear valores
+                    scale = 1;
+                    posX = 0;
+                    posY = 0;
+                    
+                    // Calcular escala inicial para que la imagen encaje completamente en el contenedor
+                    const containerWidth = imageContainer.clientWidth;
+                    const containerHeight = imageContainer.clientHeight;
+                    const scaleX = containerWidth / image.naturalWidth;
+                    const scaleY = containerHeight / image.naturalHeight;
+                    
+                    // Usar la escala más pequeña para que toda la imagen sea visible
+                    scale = Math.min(scaleX, scaleY, 1); // No hacer zoom in si la imagen ya es pequeña
+                    
+                    // Centrar la imagen en el contenedor
+                    const scaledWidth = image.naturalWidth * scale;
+                    const scaledHeight = image.naturalHeight * scale;
+                    posX = (containerWidth - scaledWidth) / 2;
+                    posY = (containerHeight - scaledHeight) / 2;
+                    
+                    updateImageTransform();
+                    
+                    // Actualizar el slider de zoom con el valor inicial
+                    zoomSlider.value = scale;
+                    
+                    // Mostrar elementos
+                    imageContainer.style.display = 'block';
+                    zoomSlider.style.display = 'block';
+                    processButton.style.display = 'block';
+                    processButton.disabled = false;
+                    
+                    errorMessage.textContent = '';
+                } catch (error) {
+                    showError('Error al cargar la imagen. Por favor intenta de nuevo.');
+                    console.error(error);
+                }
+            };
+            
+            image.onerror = () => {
+                showError('Error al cargar la imagen. El archivo puede estar corrupto.');
+            };
+            
+            reader.readAsDataURL(file);
         });
 
         image.addEventListener('mousedown', (e) => {
+            e.preventDefault(); // Prevenir comportamiento por defecto del navegador
+            isDragging = true;
             startX = e.clientX - posX;
             startY = e.clientY - posY;
             image.style.cursor = 'grabbing';
 
             const onMouseMove = (e) => {
+                if (!isDragging) return;
+                e.preventDefault(); // Prevenir selección de texto u otros comportamientos
                 posX = e.clientX - startX;
                 posY = e.clientY - startY;
-                image.style.transform = `translate(${posX}px, ${posY}px) scale(${scale})`;
+                updateImageTransform();
             };
 
             const onMouseUp = () => {
+                isDragging = false;
                 image.style.cursor = 'grab';
                 window.removeEventListener('mousemove', onMouseMove);
                 window.removeEventListener('mouseup', onMouseUp);
             };
 
-            window.addEventListener('mousemove', onMouseMove);
+            window.addEventListener('mousemove', onMouseMove, { passive: false });
             window.addEventListener('mouseup', onMouseUp);
         });
 
+        // Zoom con rueda del mouse centrado en el cursor
+        imageContainer.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            
+            const delta = e.deltaY > 0 ? -0.1 : 0.1;
+            const newScale = Math.min(Math.max(scale + delta, parseFloat(zoomSlider.min)), parseFloat(zoomSlider.max));
+            
+            if (newScale !== scale) {
+                zoomSlider.value = newScale;
+                zoomAtCursor(newScale, e.clientX, e.clientY);
+            }
+        });
+
         zoomSlider.addEventListener('input', (e) => {
-            scale = e.target.value;
-            image.style.transform = `translate(${posX}px, ${posY}px) scale(${scale})`;
+            const newScale = parseFloat(e.target.value);
+            const containerRect = imageContainer.getBoundingClientRect();
+            const centerX = containerRect.left + containerRect.width / 2;
+            const centerY = containerRect.top + containerRect.height / 2;
+            
+            zoomAtCursor(newScale, centerX, centerY);
         });
 
         processButton.addEventListener('click', () => {
-            const canvas = document.createElement('canvas');
-            const ctx = canvas.getContext('2d');
+            try {
+                processButton.disabled = true;
+                processButton.textContent = 'Procesando...';
+                
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
 
-            const cropRect = cropArea.getBoundingClientRect();
-            const imgRect = image.getBoundingClientRect();
+                // Obtener rectángulos
+                const cropRect = cropArea.getBoundingClientRect();
+                const imgRect = image.getBoundingClientRect();
+                const containerRect = imageContainer.getBoundingClientRect();
 
-            const scaleX = image.naturalWidth / imgRect.width;
-            const scaleY = image.naturalHeight / imgRect.height;
+                // Calcular coordenadas del área de recorte relativas al contenedor
+                const cropXInContainer = cropRect.left - containerRect.left;
+                const cropYInContainer = cropRect.top - containerRect.top;
 
-            const cropX = (cropRect.left - imgRect.left) * scaleX;
-            const cropY = (cropRect.top - imgRect.top) * scaleY;
-            const cropWidth = cropRect.width * scaleX;
-            const cropHeight = cropRect.height * scaleY;
+                // Calcular coordenadas en la imagen original considerando transformaciones
+                // Las coordenadas del crop en el sistema de coordenadas de la imagen transformada
+                const cropXInImageTransformed = cropXInContainer - posX;
+                const cropYInImageTransformed = cropYInContainer - posY;
 
-            canvas.width = cropWidth;
-            canvas.height = cropHeight;
+                // Convertir a coordenadas en la imagen original (sin transformar)
+                const cropXInOriginal = cropXInImageTransformed / scale;
+                const cropYInOriginal = cropYInImageTransformed / scale;
+                const cropWidthInOriginal = cropRect.width / scale;
+                const cropHeightInOriginal = cropRect.height / scale;
 
-            ctx.drawImage(
-                image,
-                cropX,
-                cropY,
-                cropWidth,
-                cropHeight,
-                0,
-                0,
-                cropWidth,
-                cropHeight
-            );
+                // Configurar canvas para el tamaño del recorte (200x200)
+                canvas.width = 200;
+                canvas.height = 200;
 
-            canvas.toBlob((blob) => {
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = 'processed-image.png';
-                link.click();
-            });
+                // Dibujar la porción de la imagen original en el canvas
+                ctx.drawImage(
+                    image,
+                    cropXInOriginal,
+                    cropYInOriginal,
+                    cropWidthInOriginal,
+                    cropHeightInOriginal,
+                    0,
+                    0,
+                    200,
+                    200
+                );
+
+                canvas.toBlob((blob) => {
+                    if (!blob) {
+                        showError('Error al procesar la imagen.');
+                        processButton.disabled = false;
+                        processButton.textContent = 'Procesar Imagen';
+                        return;
+                    }
+                    
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = 'processed-image.png';
+                    link.click();
+                    
+                    // Liberar memoria
+                    setTimeout(() => {
+                        URL.revokeObjectURL(url);
+                    }, 100);
+                    
+                    processButton.disabled = false;
+                    processButton.textContent = 'Procesar Imagen';
+                }, 'image/png');
+                
+            } catch (error) {
+                showError('Error al procesar la imagen. Por favor intenta de nuevo.');
+                console.error(error);
+                processButton.disabled = false;
+                processButton.textContent = 'Procesar Imagen';
+            }
         });
     </script>
 </body>
